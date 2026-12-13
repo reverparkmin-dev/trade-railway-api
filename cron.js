@@ -29,65 +29,113 @@ const REGION_NAME_MAP = {
 
 const CORE_REGION_CODES = ["11", "28", "31", "41", "43", "44", "47", "48"];
 
+// HS 2022 · 6자리 / 기존 56개 + 신규 47개.
+// 681510은 681511, 681512, 681513, 681519로 세분화. 883224는 제외.
+// 기존 캐시 삭제나 합산은 하지 않습니다. ALL은 위 수집 대상 8개 시도의 합계입니다.
 const HS_LIST = [
+  "121221", // 추가 · 식용 해조류(건조 김 등, 조미김 전용 아님)
   "190230",
   "190531",
+  "190590", // 추가 · 기타 베이커리 제품
+  "210390", // 추가 · 기타 소스·혼합조미료
+  "220299", // 추가 · 기타 비알코올 음료
+  "271019", // 추가 · 기타 석유조제품·중질유 등
+  "282520", // 추가 · 산화리튬·수산화리튬
+  "283691", // 추가 · 탄산리튬
   "284190",
   "284329",
   "300214",
+  "300241", // 추가 · 인체용 백신
   "300249",
   "300490",
-  "330499",
   "300590",
+  "330410", // 추가 · 입술 화장용 제품
+  "330420", // 추가 · 눈 화장용 제품
+  "330499",
+  "330510", // 추가 · 샴푸
+  "330590", // 추가 · 기타 두발용 제품
   "370790",
   "381800",
+  "382219", // 추가 · 기타 조제 진단·실험실용 시약
   "382499",
+  "390110", // 추가 · 저밀도 폴리에틸렌(비중 0.94 미만)
   "390120",
+  "390210", // 추가 · 폴리프로필렌
+  "390330", // 추가 · ABS 공중합체
   "392190",
+  "401110", // 추가 · 승용차용 신품 고무타이어
+  "401120", // 추가 · 버스·화물차용 신품 고무타이어
   "611020",
-  "681510",
+  "681511", // 추가 · 비전기용 탄소섬유
+  "681512", // 추가 · 비전기용 탄소섬유 직물
+  "681513", // 추가 · 기타 비전기용 탄소섬유 제품
+  "681519", // 추가 · 기타 비전기용 흑연·탄소 제품
   "702000",
   "720839",
   "721420",
+  "741011", // 추가 · 정제 구리 박(뒷면 미부착)
+  "840810", // 추가 · 선박 추진용 압축점화식 엔진
   "841182",
   "842139",
   "845611",
   "847330",
   "847950",
   "848210",
+  "848610", // 추가 · 반도체 결정·웨이퍼 제조 장비
   "848620",
   "848630",
   "848640",
+  "848690", // 추가 · 제8486호 제조 장비 전용 부분품·부속품
+  "850422", // 추가 · 액체 유전체 변압기(650kVA 초과 10,000kVA 이하)
   "850423",
   "850440",
+  "850760", // 추가 · 리튬이온 축전지
+  "850790", // 추가 · 축전지 부분품
   "851220",
+  "851713", // 추가 · 스마트폰
   "852351",
+  "852411", // 추가 · LCD 모듈(드라이버·제어회로 없음)
+  "852412", // 추가 · OLED 모듈(드라이버·제어회로 없음)
+  "852491", // 추가 · 기타 LCD 모듈
+  "852492", // 추가 · 기타 OLED 모듈
   "852589",
   "852610",
   "852990",
   "853224",
   "853400",
   "853690",
+  "853710", // 추가 · 전기 제어·배전용 보드 등(1,000V 이하)
+  "853720", // 추가 · 전기 제어·배전용 보드 등(1,000V 초과)
   "854110",
   "854121",
   "854129",
+  "854142", // 추가 · 태양전지(모듈·패널 미조립)
+  "854143", // 추가 · 태양전지(모듈·패널 조립)
   "854231",
   "854232",
   "854233",
   "854239",
   "854290",
   "854370",
+  "854460", // 추가 · 전압 1,000V 초과 절연 전선·케이블
   "870321",
   "870322",
   "870323",
   "870324",
+  "870340", // 추가 · 가솔린계 하이브리드 승용차(외부 충전 불가)
+  "870360", // 추가 · 가솔린계 플러그인 하이브리드 승용차
+  "870380", // 추가 · 전기모터만으로 구동하는 승용차
+  "870899", // 추가 · 기타 자동차 부분품·부속품
   "871000",
-  "883224",
-  "901890",
+  "890120", // 추가 · 탱커
+  "890190", // 추가 · 기타 화물선·화객선
+  "901812", // 추가 · 초음파 영상진단기
   "901819",
+  "901890",
+  "902129", // 추가 · 기타 치과용 물품(인공치아 제외)
   "903082",
   "930690",
-  "940429"
+  "940429",
 ];
 
 const TRADE_HISTORY_MONTHS = Number(process.env.TRADE_HISTORY_MONTHS || 36);
@@ -98,6 +146,15 @@ const MAX_RETRIES = Number(process.env.MAX_RETRIES || 3);
 
 const GROWTH_MIN_AMOUNT_USD = Number(process.env.GROWTH_MIN_AMOUNT_USD || 1000000);
 const GROWTH_TOP_LIMIT = Number(process.env.GROWTH_TOP_LIMIT || 5);
+
+// 한 번 실행할 때의 한도입니다. 계정의 일일 한도와 실행 횟수에 맞춰 설정하세요.
+const CALL_LIMIT = Number(process.env.TRADE_MAX_CALLS_PER_RUN || 600);
+let calls = 0;
+class Pause extends Error {}
+function checkMonth(m) {
+  if (!/^20[0-9]{2}(0[1-9]|1[0-2])$/.test(String(m))) throw Error('Invalid YYYYMM');
+  return String(m);
+}
 
 function cleanNumber(value) {
   if (value === undefined || value === null || value === "") return 0;
@@ -110,6 +167,8 @@ function sleep(ms) {
 
 async function fetchWithRetry(url, options, maxRetries = MAX_RETRIES) {
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (calls >= CALL_LIMIT) throw new Pause("request budget reached");
+    calls++;
     try {
       return await axios.get(url, options);
     } catch (err) {
@@ -129,7 +188,8 @@ async function fetchWithRetry(url, options, maxRetries = MAX_RETRIES) {
         continue;
       }
 
-      throw err;
+      if (status === 429 || status === 401 || status === 403) throw new Pause('HTTP '+status);
+      throw Error('Customs request failed: '+(status || 'network'));
     }
   }
 }
@@ -223,12 +283,26 @@ async function fetchTradeMonth({ yymm, hsSgn = "", sidoCd = "" }) {
     });
 
     const parsed = await parseApiResponse(response.data);
-    return extractItems(parsed).map(mapItem);
+    const header = parsed?.response?.header;
+    const rc = String(header?.resultCode ?? '').trim();
+    const body = parsed?.response?.body;
+    if (!['0','00','000','0000'].includes(rc)) {
+      throw new Pause('Customs response code '+(rc || 'missing'));
+    }
+    if (!body || typeof body !== 'object') throw Error('Missing body');
+    const raw = extractItems(parsed);
+    if (!raw.length && String(body.totalCount) !== '0') throw Error('Ambiguous empty response');
+    if (hsSgn && Number(body.totalCount)>raw.length) throw Error('Truncated response');
+    for(const item of raw){
+      if (!item || typeof item!=='object' || !['expUsdAmt','impUsdAmt'].some(k=>item[k]!=null&&String(item[k]).trim()!=='')) throw Error('Missing amounts');
+      for(const k of ['expUsdAmt','impUsdAmt','cmtrBlncAmt','expLnCnt','impLnCnt']){
+        if(item[k]!=null && !Number.isFinite(Number(String(item[k]).replace(/,/g,''))))throw Error('Bad numeric field');
+      }
+    }
+    return raw.map(mapItem);
   } catch (err) {
-    console.error(
-      `[fetchTradeMonth] failed yymm=${yymm} hsSgn=${hsSgn} sidoCd=${sidoCd}: ${err.message}`
-    );
-    return [];
+    console.error('[fetchTradeMonth]',yymm,hsSgn,sidoCd,err.message);
+    throw err;
   }
 }
 
@@ -264,7 +338,7 @@ function calcGrowthRate(current, base) {
 
 async function findLatestAvailableYymm({ hsSgn = "", maxLookback = 12 }) {
   if (process.env.TRADE_FIXED_LATEST_YYMM) {
-    return process.env.TRADE_FIXED_LATEST_YYMM;
+    return checkMonth(process.env.TRADE_FIXED_LATEST_YYMM);
   }
 
   let current = getCurrentYymm();
@@ -300,7 +374,7 @@ async function findLatestAvailableYymm({ hsSgn = "", maxLookback = 12 }) {
     current = getPrevYymm(current);
   }
 
-  return getPrevYymm(getCurrentYymm());
+  throw Error("No confirmed reporting month");
 }
 
 async function createTables(client) {
@@ -478,6 +552,15 @@ function createEmptySummary(hsCode, regionCode, yymm, productName = "") {
 
 async function collectHsMonthRegionData(client, hsSgn, months) {
   const matrix = {};
+  // 기존 trade_meta에 수집 중인 품목의 정상 응답만 임시 저장합니다.
+  const checkpointKey = 'hs102:pending:' + hsSgn;
+  const cp = await client.query('SELECT value FROM trade_meta WHERE key=$1',[checkpointKey]);
+  const saved = cp.rows[0]?.value || {};
+  let dirty = 0;
+  async function flush() {
+    if (dirty) await upsertMeta(client, checkpointKey, saved);
+    dirty = 0;
+  }
   let productNameFallback = "";
   let apiCallCount = 0;
   let reusedCount = 0;
@@ -519,8 +602,15 @@ async function collectHsMonthRegionData(client, hsSgn, months) {
     for (const yymm of months) {
       if (matrix[yymm][regionCode]?.summary) continue;
 
-      const items = await fetchTradeMonth({ yymm, hsSgn, sidoCd: regionCode });
-      apiCallCount += 1;
+      const cell = yymm + ':' + regionCode;
+      let items = saved[cell];
+      if (!Array.isArray(items)) {
+        try { items = await fetchTradeMonth({ yymm, hsSgn, sidoCd: regionCode }); }
+        catch(e){ await flush(); throw e; }
+        saved[cell]=items;
+        apiCallCount++;
+        if (++dirty>=24) await flush();
+      }
 
       const target = pickTotalLikeRow(items);
 
@@ -541,7 +631,7 @@ async function collectHsMonthRegionData(client, hsSgn, months) {
           export_count: target.export_count || 0,
           import_count: target.import_count || 0
         },
-        detailItems: items
+        fresh: true, detailItems: items
       };
     }
   }
@@ -577,6 +667,9 @@ async function buildOneHs(
     months
   );
 
+  // DB 쓰기만 트랜잭션으로 묶고 API 대기 중에는 잠그지 않습니다.
+  await client.query('BEGIN');
+  try {
   const latestRegionRows = CORE_REGION_CODES.map((regionCode) => {
     const row =
       matrix[latestYymm]?.[regionCode]?.summary ||
@@ -653,7 +746,7 @@ async function buildOneHs(
 
     let latestDetailItems = matrix[latestYymm]?.[regionCode]?.detailItems || [];
 
-    if (latestDetailItems.length === 0) {
+    if (latestDetailItems.length === 0 && !matrix[latestYymm][regionCode].fresh) {
       latestDetailItems = await getExistingDetailItems(client, hsSgn, regionCode);
     }
 
@@ -745,11 +838,10 @@ async function buildOneHs(
   await upsertTimeseries(client, hsSgn, "ALL", latestYymm, allTimeseriesPayload);
   await upsertDetail(client, hsSgn, "ALL", latestYymm, allDetailPayload);
 
-  return {
-    hsSgn,
-    latest_yymm: latestYymm,
-    from: effectiveFrom
-  };
+  await client.query('DELETE FROM trade_meta WHERE key=$1', ['hs102:pending:'+hsSgn]);
+  await client.query('COMMIT');
+  } catch(e) { await client.query('ROLLBACK');throw e; }
+  return {hsSgn,latest_yymm:latestYymm,from:effectiveFrom};
 }
 
 function findSeriesRow(items, yymm) {
@@ -763,8 +855,8 @@ async function buildGrowthRanking(client) {
     `
     SELECT hs_code, latest_yymm, payload
     FROM trade_cache_timeseries
-    WHERE region_code = 'ALL'
-    `
+    WHERE region_code = 'ALL' AND hs_code=ANY($1::text[])
+    `, [HS_LIST]
   );
 
   if (result.rows.length === 0) {
@@ -864,7 +956,11 @@ async function main() {
   });
 
   try {
+    if (!process.env.CUSTOMS_SERVICE_KEY) throw Error('Missing CUSTOMS_SERVICE_KEY');
+    if (!Number.isSafeInteger(CALL_LIMIT)||CALL_LIMIT<1||!Number.isSafeInteger(TRADE_HISTORY_MONTHS)||TRADE_HISTORY_MONTHS<1||TRADE_HISTORY_MONTHS>120) throw Error('Check trade limits');
     await client.connect();
+    const lock=await client.query("SELECT pg_try_advisory_lock(10212026) AS ok");
+    if(!lock.rows[0].ok){ console.log('Another collector is running');return; }
     await createTables(client);
 
     if (process.env.TRADE_FROM_YYMM) {
@@ -883,36 +979,39 @@ async function main() {
       `[PLAN] hs=${HS_LIST.length}, regions=${CORE_REGION_CODES.length}, months=${months.length}, max_possible_calls=${HS_LIST.length * CORE_REGION_CODES.length * months.length}`
     );
 
-    const results = [];
-
-    for (const hs of HS_LIST) {
-      console.log(`Building cache for ${hs}...`);
-
+    const existing=await client.query("SELECT hs_code,latest_yymm FROM trade_cache_timeseries WHERE region_code='ALL' AND hs_code=ANY($1::text[])",[HS_LIST]);
+    const seen=new Map(existing.rows.map(r=>[r.hs_code,r.latest_yymm]));
+    if ([...seen.values()].some(m=>m>latestYymm)) throw Error('Refusing to roll back an existing reporting month');
+    const queue=[...HS_LIST].sort((a,b)=>Number(seen.has(b))-Number(seen.has(a)));
+    let errors=0;
+    for (const hs of queue) {
+      if(calls>=CALL_LIMIT)break;
       try {
-        const result = await buildOneHs(
-          client,
-          hs,
-          effectiveFrom,
-          latestYymm
-        );
-        results.push(result);
-        console.log(`✅ Completed ${hs}`);
-      } catch (err) {
-        console.error(`❌ ERROR on HS ${hs}:`, err.message);
+        await buildOneHs(client,hs,effectiveFrom,latestYymm);
+        console.log('Completed',hs);
+      } catch(e) {
+        if(e instanceof Pause){
+          console.warn('Paused:',e.message);
+          if(e.message!=='request budget reached')process.exitCode=1;
+          break;
+        }
+        errors++;
+        console.error('Preserving previous cache',hs,e.message);
+        if(errors>=3)break;
       }
-
-      await sleep(HS_DELAY_MS);
+      if(calls<CALL_LIMIT)await sleep(HS_DELAY_MS);
     }
-
-    await upsertMeta(client, "latest", {
-      success: true,
-      generated_at: new Date().toISOString(),
-      latest_yymm: latestYymm,
-      from: effectiveFrom,
-      history_months: TRADE_HISTORY_MONTHS,
-      items: results
+    const done=await client.query("SELECT hs_code,latest_yymm,payload->>'from' AS start_month FROM trade_cache_timeseries WHERE region_code='ALL' AND hs_code=ANY($1::text[]) ORDER BY hs_code",[HS_LIST]);
+    const results=done.rows.map(r=>({hsSgn:r.hs_code,latest_yymm:r.latest_yymm,from:r.start_month}));
+    const pending=HS_LIST.filter(h=>!results.some(r=>r.hsSgn===h&&r.latest_yymm===latestYymm&&r.from===effectiveFrom));
+    console.log('[HS102] calls='+calls+' pending='+pending.length+' errors='+errors);
+    if(errors) process.exitCode=1;
+    if(!results.some(r=>r.latest_yymm===latestYymm))return;
+    await upsertMeta(client,'latest',{
+      success:true,generated_at:new Date().toISOString(),latest_yymm:latestYymm,
+      from:effectiveFrom,history_months:TRADE_HISTORY_MONTHS,items:results,
+      pending_hs:pending,complete:pending.length===0,calls_this_run:calls
     });
-
     await buildGrowthRanking(client);
 
     console.log("Cron build completed.");
@@ -922,8 +1021,9 @@ async function main() {
 }
 
 main()
-  .then(() => process.exit(0))
+  .then(() => process.exit(process.exitCode || 0))
   .catch((err) => {
     console.error("Cron build failed:", err);
     process.exit(1);
   });
+
