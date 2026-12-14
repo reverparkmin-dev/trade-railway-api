@@ -4,7 +4,7 @@ const { Client } = require("pg");
 require("dotenv").config();
 
 // =====================================================
-// DataScanner HS153 v1.2
+// DataScanner HS153 v1.3
 // 2026-12-15
 // 최신 기준월 탐색 빈 응답 처리 개선
 // 기존 데이터 및 체크포인트 유지
@@ -1709,13 +1709,8 @@ async function buildOneHs(
       allDetailPayload
     );
 
-    // 완료된 품목의 임시 저장 데이터만 제거
-
-    await client.query(
-      "DELETE FROM trade_meta WHERE key=$1",
-      ["hs102:pending:" + hsSgn]
-    );
-
+    if(months.length===TRADE_HISTORY_MONTHS)
+      await client.query("DELETE FROM trade_meta WHERE key=$1",["hs102:pending:"+hsSgn]);
     await client.query("COMMIT");
 
   } catch (e) {
@@ -1936,6 +1931,42 @@ async function buildGrowthRanking(client) {
 // 메인 수집 작업
 // =====================================================
 
+// ALL stays compatible with the original 8 regions. NATIONAL contains only
+// fully collected months. July 2026 changes 29+46 to 12 (KCS 15101641).
+async function extendNational(client,latest,from,budget){
+  const stop=Math.min(CALL_LIMIT,calls+budget);
+  const fields=['export_usd','import_usd','trade_balance_usd','export_count','import_count'];
+  const rows=(await client.query(`SELECT hs_code,region_code,payload FROM trade_cache_timeseries
+    WHERE region_code IN ('ALL','NATIONAL') AND hs_code=ANY($1::text[])`,[HS_LIST])).rows;
+  const index=new Map(rows.map(r=>[r.hs_code+r.region_code,r.payload.items]));
+  let count=0;
+  for(const yymm of getMonthRange(from,latest).reverse()){
+    const extra=['26','27','30','36','42','45','50',...(yymm<'202607'?['29','46']:['12'])];
+    for(const hs of HS_LIST){
+      const base=index.get(hs+'ALL')?.find(r=>r.yymm===yymm);
+      const series=index.get(hs+'NATIONAL')||[];
+      if(!base || series.some(r=>r.yymm===yymm))continue;
+      if(calls+extra.length>stop){console.log('[national] added='+count);return;}
+      const total={...base,region_code:'NATIONAL',region_name:'전국 시도 합계',
+        regions:[...CORE_REGION_CODES,...extra]};
+      for(const sidoCd of extra){
+        const items=await fetchTradeMonth({yymm,hsSgn:hs,sidoCd});
+        if(items.length>1&&!items.some(r=>!r.hs_code))throw Error('Ambiguous regional total');
+        const row=pickTotalLikeRow(items);
+        for(const k of fields)total[k]+=row[k];
+        if(!total.product_name)total.product_name=items.find(r=>r.product_name)?.product_name||'';
+      }
+      const items=[...series.filter(r=>r.yymm>=from),total].sort((a,b)=>a.yymm.localeCompare(b.yymm));
+      const end=items[items.length-1].yymm;
+      await upsertTimeseries(client,hs,'NATIONAL',end,{success:true,hsSgn:hs,sidoCd:'NATIONAL',
+        latest_yymm:end,from:items[0].yymm,to:end,count:items.length,items});
+      index.set(hs+'NATIONAL',items);
+      count++;
+    }
+  }
+  console.log('[national] added='+count);
+}
+
 async function main() {
 
   const client = new Client({
@@ -1955,7 +1986,7 @@ async function main() {
     );
 
     console.log(
-      "DataScanner HS153 v1.2 START"
+      "DataScanner HS153 v1.3 START"
     );
 
     console.log(
@@ -2090,7 +2121,8 @@ async function main() {
 
     const existing = await client.query(
       `
-      SELECT hs_code, latest_yymm
+      SELECT hs_code, latest_yymm, payload->>'from' AS start_month,
+             jsonb_array_length(payload->'items') AS n
       FROM trade_cache_timeseries
       WHERE region_code = 'ALL'
         AND hs_code = ANY($1::text[])
@@ -2130,14 +2162,23 @@ async function main() {
       );
     }
 
-    // 기존 품목 우선 유지
-
-    const queue = [...HS_LIST].sort(
-      (a, b) =>
-        Number(seen.has(b)) -
-        Number(seen.has(a))
-    );
-
+    const records = new Map(existing.rows.map(r=>[r.hs_code,r]));
+    const prior = HS_LIST.filter(h=>seen.has(h));
+    const incoming = HS_LIST.filter(h=>!seen.has(h))
+      .sort((a,b)=>Number(HS_LIST.indexOf(b)>=103)-Number(HS_LIST.indexOf(a)>=103));
+    // Refresh current month without truncating any previously published series.
+    const refresh = prior.filter(h=>seen.get(h)!==latestYymm);
+    const staged = [...refresh,...incoming].map(h=>[h,
+      records.get(h)?.start_month && records.get(h).start_month < latestYymm
+        ? (records.get(h).start_month < effectiveFrom ? effectiveFrom : records.get(h).start_month)
+        : latestYymm]);
+    const history = [...prior,...incoming].filter(h=>{
+      const r=records.get(h);
+      return !r || r.start_month>effectiveFrom || (r.latest_yymm===latestYymm &&
+        (r.start_month!==effectiveFrom || Number(r.n)!==months.length));
+    });
+    const queue = [...staged, [null,null], ...history.map(h=>[h,effectiveFrom])];
+    const failedCodes=new Set();
     let errors = 0;
 
     let processed = 0;
@@ -2146,7 +2187,8 @@ async function main() {
 
     // 품목별 순차 수집
 
-    for (const hs of queue) {
+    for (const [hs,start] of queue) {
+      if(failedCodes.has(hs)) continue;
 
       if (calls >= CALL_LIMIT) {
 
@@ -2166,13 +2208,11 @@ async function main() {
           `(${processed + 1}/${queue.length})`
         );
 
-        await buildOneHs(
-          client,
-          hs,
-          effectiveFrom,
-          latestYymm
-        );
-
+        if (!hs) {
+          await extendNational(client,latestYymm,effectiveFrom,history.length ? 100 : CALL_LIMIT);
+          continue;
+        }
+        await buildOneHs(client,hs,start,latestYymm);
         processed++;
 
         console.log(
@@ -2181,7 +2221,7 @@ async function main() {
         );
 
       } catch (e) {
-
+        failedCodes.add(hs);
         if (e instanceof Pause) {
 
           pausedReason = e.message;
@@ -2353,6 +2393,10 @@ async function main() {
           TRADE_HISTORY_MONTHS,
 
         items: results,
+        latest_ready_hs: results.filter(r=>r.latest_yymm===latestYymm).map(r=>r.hsSgn),
+        all_regions: CORE_REGION_CODES,
+        national_region_key: 'NATIONAL',
+        amount_unit: 'source_raw',
 
         pending_hs: pending,
 
@@ -2372,7 +2416,7 @@ async function main() {
 
         pause_reason: pausedReason,
 
-        collector_version: "HS153-v1.2"
+        collector_version: "HS153-v1.3"
 
       }
     );
@@ -2415,3 +2459,4 @@ main()
     process.exit(1);
 
   });
+
