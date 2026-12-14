@@ -4,7 +4,7 @@ const { Client } = require("pg");
 require("dotenv").config();
 
 // =====================================================
-// DataScanner HS153 v1.1
+// DataScanner HS153 v1.2
 // 2026-12-15
 // 최신 기준월 탐색 빈 응답 처리 개선
 // 기존 데이터 및 체크포인트 유지
@@ -263,6 +263,7 @@ const CALL_LIMIT = Number(
 );
 
 let calls = 0;
+let emptyLogged = false;
 
 class Pause extends Error {}
 
@@ -609,6 +610,17 @@ async function fetchTradeMonth({
     }
 
     const raw = extractItems(parsed);
+    const explicitEmpty = v => v === null ||
+      (typeof v === 'string' && v.trim() === '') ||
+      (Array.isArray(v) && v.length === 0);
+    const emptyList = explicitEmpty(body.items) ||
+      (body.items && typeof body.items === 'object' &&
+        !Array.isArray(body.items) &&
+        (Object.keys(body.items).length === 0 ||
+         (Object.keys(body.items).length === 1 && explicitEmpty(body.items.item))));
+    const pagedEmpty = !Object.hasOwn(body,'items') &&
+      Number(body.pageNo) === 1 && Number(body.numOfRows) > 0 &&
+      Object.keys(body).every(k => ['pageNo','numOfRows','totalCount'].includes(k));
 
     const totalCount = String(
       body.totalCount ?? ""
@@ -619,6 +631,13 @@ async function fetchTradeMonth({
     // -----------------------------------------------
 
     if (!raw.length) {
+      if (totalCount === "" && (emptyList || pagedEmpty)) {
+        if (!emptyLogged) {
+          console.log('[empty-list] success, fields='+Object.keys(body).join(','));
+          emptyLogged = true;
+        }
+        return [];
+      }
 
       if (totalCount === "0") {
         return [];
@@ -638,7 +657,7 @@ async function fetchTradeMonth({
       // 개별 품목은 불명확한 데이터를 저장하지 않음
 
       console.warn(
-        `[empty] month=${yymm} hs=${hsSgn} region=${sidoCd} totalCount=${totalCount || "missing"}`
+        `[empty] month=${yymm} hs=${hsSgn} region=${sidoCd} totalCount=${totalCount || "missing"} fields=${Object.keys(body).join(",")}`
       );
 
       throw Error("Ambiguous empty response");
@@ -1203,6 +1222,7 @@ async function collectHsMonthRegionData(
           productNameFallback
         ),
 
+        noRows: row.no_rows === true,
         detailItems: [],
 
         fresh: false
@@ -1281,6 +1301,7 @@ async function collectHsMonthRegionData(
           target,
           productNameFallback
         ),
+        noRows: items.length === 0,
 
         fresh: true,
 
@@ -1469,6 +1490,7 @@ async function buildOneHs(
         return {
 
           ...row,
+          no_rows: !!matrix[yymm][regionCode].noRows,
 
           product_name:
             row.product_name ||
@@ -1933,7 +1955,7 @@ async function main() {
     );
 
     console.log(
-      "DataScanner HS153 v1.1 START"
+      "DataScanner HS153 v1.2 START"
     );
 
     console.log(
@@ -2350,7 +2372,7 @@ async function main() {
 
         pause_reason: pausedReason,
 
-        collector_version: "HS153-v1.1"
+        collector_version: "HS153-v1.2"
 
       }
     );
