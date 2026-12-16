@@ -4,8 +4,8 @@ const { Client } = require("pg");
 require("dotenv").config();
 
 // =====================================================
-// DataScanner HS153 v1.3
-// 2026-12-15
+// DataScanner HS153 v1.4
+// 2026-12-17: bounded response-99 retry; isolate optional national collection
 // 최신 기준월 탐색 빈 응답 처리 개선
 // 기존 데이터 및 체크포인트 유지
 // =====================================================
@@ -266,6 +266,7 @@ let calls = 0;
 let emptyLogged = false;
 
 class Pause extends Error {}
+class Customs99 extends Pause {}
 
 // =====================================================
 // 기본 유틸리티
@@ -573,6 +574,8 @@ async function fetchTradeMonth({
 
     await sleep(REQUEST_DELAY_MS);
 
+    let parsed, header, rc;
+    for (let attempt = 0; ; attempt++) {
     const response = await fetchWithRetry(
       BASE_URL,
       {
@@ -582,15 +585,17 @@ async function fetchTradeMonth({
       }
     );
 
-    const parsed = await parseApiResponse(
-      response.data
-    );
-
-    const header = parsed?.response?.header;
-
-    const rc = String(
-      header?.resultCode ?? ""
-    ).trim();
+    parsed = await parseApiResponse(response.data);
+    header = parsed?.response?.header;
+    rc = String(header?.resultCode ?? "").trim();
+    if (rc !== "99") break;
+    if (attempt >= Math.min(MAX_RETRIES, 2)) {
+      throw new Customs99("Customs response code 99");
+    }
+    const waitMs = 15000 * (attempt + 1);
+    console.warn(`[customs99] retry ${yymm} ${hsSgn} ${sidoCd} after ${waitMs}ms`);
+    await sleep(waitMs);
+    }
 
     const body = parsed?.response?.body;
 
@@ -1986,7 +1991,7 @@ async function main() {
     );
 
     console.log(
-      "DataScanner HS153 v1.3 START"
+      "DataScanner HS153 v1.4 START"
     );
 
     console.log(
@@ -2209,7 +2214,13 @@ async function main() {
         );
 
         if (!hs) {
-          await extendNational(client,latestYymm,effectiveFrom,history.length ? 100 : CALL_LIMIT);
+          try {
+            await extendNational(client,latestYymm,effectiveFrom,history.length ? 100 : CALL_LIMIT);
+          } catch (e) {
+            if (!(e instanceof Customs99)) throw e;
+            console.warn("[national] deferred after repeated Customs 99; preserving cache and continuing core collection");
+            pausedReason = "national deferred: Customs response code 99";
+          }
           continue;
         }
         await buildOneHs(client,hs,start,latestYymm);
@@ -2416,7 +2427,7 @@ async function main() {
 
         pause_reason: pausedReason,
 
-        collector_version: "HS153-v1.3"
+        collector_version: "HS153-v1.4"
 
       }
     );
