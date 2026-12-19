@@ -4,7 +4,7 @@ const { Client } = require("pg");
 require("dotenv").config();
 
 // =====================================================
-// DataScanner HS153 v1.4
+// DataScanner HS153 v1.5
 // 2026-12-17: bounded response-99 retry; isolate optional national collection
 // 최신 기준월 탐색 빈 응답 처리 개선
 // 기존 데이터 및 체크포인트 유지
@@ -1991,7 +1991,7 @@ async function main() {
     );
 
     console.log(
-      "DataScanner HS153 v1.4 START"
+      "DataScanner HS153 v1.5 START"
     );
 
     console.log(
@@ -2182,7 +2182,24 @@ async function main() {
       return !r || r.start_month>effectiveFrom || (r.latest_yymm===latestYymm &&
         (r.start_month!==effectiveFrom || Number(r.n)!==months.length));
     });
-    const queue = [...staged, [null,null], ...history.map(h=>[h,effectiveFrom])];
+    // Static priority from the curated product list, not a live WP lookup.
+    // The 8-region series is published only after every cell of a stage is ready.
+    const priority = '853400 330499 900130 848620 842710 210500 590220 842952 902213 730723 401110 840810 903082 902129 382219 730793 841810 841510 845011 845020 330610 340130 842211 851650 190230 330410 330420 330510 390210 401120 741011 850760 852351 854460 870340 870360 870380 400219 400220 890120 890190 850422 850421 842720 842951 540244 790111 740911 870460 853529 220300 842121 870830 870880 870894 300241 390120 390330 681511 847950 851220 851713 853224 854142 854143 392062'.split(' ');
+    const rank = h => priority.includes(h) ? priority.indexOf(h) : priority.length;
+    history.sort((a,b)=>rank(a)-rank(b));
+    const queue = [...staged, [null,null]];
+    const levels = [...new Set([9,15,24,TRADE_HISTORY_MONTHS])]
+      .filter(n=>n<=TRADE_HISTORY_MONTHS);
+    for (const n of levels) {
+      const target = getRollingFromYymm(latestYymm,n);
+      for (const h of history) {
+        const old = records.get(h);
+        // Prior windows must never be shortened just to hit a milestone.
+        if (n!==TRADE_HISTORY_MONTHS && old?.start_month && old.start_month<=target) continue;
+        queue.push([h,target]);
+      }
+    }
+    console.log('[coverage] windows='+levels.join(',')+' jobs='+queue.length);
     const failedCodes=new Set();
     let errors = 0;
 
@@ -2404,6 +2421,8 @@ async function main() {
           TRADE_HISTORY_MONTHS,
 
         items: results,
+        coverage_by_months: Object.fromEntries(levels.map(n=>[n,results.filter(r=>
+          r.latest_yymm===latestYymm && r.from && r.from<=getRollingFromYymm(latestYymm,n)).length])),
         latest_ready_hs: results.filter(r=>r.latest_yymm===latestYymm).map(r=>r.hsSgn),
         all_regions: CORE_REGION_CODES,
         national_region_key: 'NATIONAL',
@@ -2427,7 +2446,7 @@ async function main() {
 
         pause_reason: pausedReason,
 
-        collector_version: "HS153-v1.4"
+        collector_version: "HS153-v1.5"
 
       }
     );
@@ -2470,4 +2489,5 @@ main()
     process.exit(1);
 
   });
+
 
